@@ -9,7 +9,7 @@ export class BallPhysics {
   private readonly radius: number;
   private readonly gravity = 18;
   private readonly groundRestitution = 0.38;
-  private readonly rollingFriction = 2.1;
+  private readonly rollingFriction = 4.2;
   private verticalVelocity = 0;
 
   constructor(
