@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { GameEngine } from './engine/GameEngine';
+import { BallPhysics } from './football/ball/BallPhysics';
+import { PlayerMovement } from './football/players/PlayerMovement';
 
 type Control = 'up' | 'down' | 'left' | 'right' | 'pass' | 'shoot' | 'sprint';
 export default function App() {
@@ -85,36 +88,83 @@ export default function App() {
     const teammates=[makePlayer(-15,12,'#f0f0e8'),makePlayer(16,15,'#f0f0e8'),makePlayer(-24,-8,'#f0f0e8'),makePlayer(23,-10,'#f0f0e8')];
     const opponents=[makePlayer(-10,-12,'#d93636'),makePlayer(12,-17,'#d93636'),makePlayer(-28,1,'#d93636'),makePlayer(28,3,'#d93636'),makePlayer(0,-26,'#d93636')];
     const ball=new THREE.Mesh(new THREE.SphereGeometry(.38,20,16),new THREE.MeshStandardMaterial({color:'#f8f8f4',roughness:.45}));
-    ball.position.set(1,.4,3); ball.castShadow=true; scene.add(ball);
-    const controls=new Set<Control>(); let ballVelocity=new THREE.Vector3(); let frame=0; let raf=0;
-    const onKey=(e:KeyboardEvent,down:boolean)=>{const map:Record<string,Control>={w:'up',ArrowUp:'up',s:'down',ArrowDown:'down',a:'left',ArrowLeft:'left',d:'right',ArrowRight:'right',Shift:'sprint',j:'pass',k:'shoot'};const c=map[e.key];if(c){e.preventDefault();down?controls.add(c):controls.delete(c);}};
+    ball.position.set(1,.38,3); ball.castShadow=true; scene.add(ball);
+
+    const controls=new Set<Control>();
+    const simulation = new GameEngine();
+    const playerMovement = new PlayerMovement();
+    const ballPhysics = new BallPhysics(ball, .38);
+    let frame=0;
+    let raf=0;
+    let lastFrameTime=performance.now();
+
+    const onKey=(e:KeyboardEvent,down:boolean)=>{
+      const map:Record<string,Control>={w:'up',ArrowUp:'up',s:'down',ArrowDown:'down',a:'left',ArrowLeft:'left',d:'right',ArrowRight:'right',Shift:'sprint',j:'pass',k:'shoot'};
+      const c=map[e.key];
+      if(c){e.preventDefault();down?controls.add(c):controls.delete(c);}
+    };
     const keydown=(e:KeyboardEvent)=>onKey(e,true), keyup=(e:KeyboardEvent)=>onKey(e,false);
     window.addEventListener('keydown',keydown);window.addEventListener('keyup',keyup);
     const resize=()=>{camera.aspect=host.clientWidth/host.clientHeight;camera.updateProjectionMatrix();renderer.setSize(host.clientWidth,host.clientHeight);};
     const observer=new ResizeObserver(resize);observer.observe(host);
-    const animate=()=>{raf=requestAnimationFrame(animate);frame++;
-      const speed=controls.has('sprint')?.34:.23;
-      if(controls.has('up'))user.position.z-=speed;if(controls.has('down'))user.position.z+=speed;
-      if(controls.has('left'))user.position.x-=speed;if(controls.has('right'))user.position.x+=speed;
-      user.position.x=THREE.MathUtils.clamp(user.position.x,-53,53);user.position.z=THREE.MathUtils.clamp(user.position.z,-35,35);
-      if(controls.has('pass')||controls.has('shoot')){const dir=new THREE.Vector3(0,0,-1);ballVelocity.add(dir.multiplyScalar(controls.has('shoot')?1.5:.8));controls.delete('pass');controls.delete('shoot');}
-      const toBall=new THREE.Vector3(user.position.x-ball.position.x,0,user.position.z-ball.position.z);
-      if(toBall.length()<1.7){ball.position.x=user.position.x;ball.position.z=user.position.z-1.2;}
-      else {ball.position.add(ballVelocity);ballVelocity.multiplyScalar(.97);}
-      ball.position.x=THREE.MathUtils.clamp(ball.position.x,-55,55);ball.position.z=THREE.MathUtils.clamp(ball.position.z,-37,37);
-      ball.position.y=.38+Math.abs(Math.sin(frame*.12))*Math.min(.18,ballVelocity.length()*.1);
-      opponents.forEach((p,i)=>{p.position.x+=Math.sin(frame*.006+i)*.018;p.position.z+=Math.cos(frame*.005+i)*.015;});
-      teammates.forEach((p,i)=>{p.position.x+=Math.sin(frame*.004+i)*.01;});
+
+    const animate=()=>{
+      raf=requestAnimationFrame(animate);
+      const now=performance.now();
+      const frameDelta=(now-lastFrameTime)/1000;
+      lastFrameTime=now;
+      frame++;
+      simulation.update(frameDelta,(delta)=>{
+        playerMovement.update(user,{
+          up:controls.has('up'),down:controls.has('down'),
+          left:controls.has('left'),right:controls.has('right'),
+          sprint:controls.has('sprint'),
+        },delta,{minX:-53,maxX:53,minZ:-35,maxZ:35});
+
+        let kicked=false;
+        if(controls.has('pass')||controls.has('shoot')){
+          const direction=new THREE.Vector3(Math.sin(user.rotation.y),0,-Math.cos(user.rotation.y));
+          const power=controls.has('shoot')?17:10;
+          const front=user.position.clone().addScaledVector(direction,1.15);
+          ballPhysics.setPosition(new THREE.Vector3(front.x,.38,front.z));
+          ballPhysics.kick(direction,power,controls.has('shoot')?.2:.11);
+          controls.delete('pass');controls.delete('shoot');
+          kicked=true;
+        }
+
+        const playerToBall=new THREE.Vector2(ball.position.x-user.position.x,ball.position.z-user.position.z);
+        if(!kicked && playerToBall.length()<1.65 && !ballPhysics.isMoving){
+          const direction=new THREE.Vector3(Math.sin(user.rotation.y),0,-Math.cos(user.rotation.y));
+          const front=user.position.clone().addScaledVector(direction,1.15);
+          ballPhysics.setPosition(new THREE.Vector3(front.x,.38,front.z));
+        }else{
+          ballPhysics.update(delta);
+          ballPhysics.clampToPitch(-55,55,-37,37);
+        }
+
+        opponents.forEach((p,i)=>{p.position.x+=Math.sin(frame*.006+i)*.018*(delta*60);p.position.z+=Math.cos(frame*.005+i)*.015*(delta*60);});
+        teammates.forEach((p,i)=>{p.position.x+=Math.sin(frame*.004+i)*.01*(delta*60);});
+      });
+
       camera.position.lerp(new THREE.Vector3(user.position.x*.38,24,user.position.z+34),.035);
       camera.lookAt(user.position.x*.3,0,user.position.z-5);
       renderer.render(scene,camera);
-    }; animate();
-    const cleanup=()=>{cancelAnimationFrame(raf);observer.disconnect();window.removeEventListener('keydown',keydown);window.removeEventListener('keyup',keyup);renderer.dispose();host.removeChild(renderer.domElement);};
+    };
+    animate();
+    const cleanup=()=>{
+      cancelAnimationFrame(raf);observer.disconnect();
+      window.removeEventListener('keydown',keydown);window.removeEventListener('keyup',keyup);
+      renderer.dispose();
+      if(renderer.domElement.parentElement===host)host.removeChild(renderer.domElement);
+    };
     return cleanup;
   },[quality]);
 
   useEffect(()=>{if(!started)return;const id=window.setInterval(()=>setClock(v=>v+1),1000);return()=>window.clearInterval(id);},[started]);
-  const press=(c:Control,down:boolean)=>{const key={up:'w',down:'s',left:'a',right:'d',pass:'j',shoot:'k',sprint:'Shift'}[c];window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{key,bubbles:true}));};
+  const press=(c:Control,down:boolean)=>{
+    const key={up:'w',down:'s',left:'a',right:'d',pass:'j',shoot:'k',sprint:'Shift'}[c];
+    window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{key,bubbles:true}));
+  };
   const fmt=(s:number)=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
   return <main className="game-shell">
     <div className="scene" ref={mount}/>
