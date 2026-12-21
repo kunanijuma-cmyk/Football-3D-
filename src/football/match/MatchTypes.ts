@@ -37,7 +37,7 @@ export interface MatchSnapshot {
   homeScore: number;
   awayScore: number;
   elapsedSeconds: number;
-  phase: 'playing' | 'goal' | 'full-time';
+  phase: 'playing' | 'goal' | 'half-time' | 'full-time';
   possessionTeam: TeamSide | null;
   controlledPlayerId: string;
   events: MatchEvent[];
