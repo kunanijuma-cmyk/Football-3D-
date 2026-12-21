@@ -17,6 +17,7 @@ export class MatchEngine {
   private controlledIndex = 10;
   private actionLock = 0;
   private goalPause = 0;
+  private lastScoringTeam: TeamSide = 0;
   private lastInput: MatchInput = ZERO_INPUT;
   private events: MatchEvent[] = [];
 
@@ -40,12 +41,12 @@ export class MatchEngine {
       this.goalPause -= delta;
       if (this.goalPause <= 0) {
         this.phase = 'playing';
-        this.resetKickoff(this.score[0] > this.score[1] ? 1 : 0);
+        this.resetKickoff(this.lastScoringTeam === 0 ? 1 : 0);
       }
       return this.snapshot();
     }
 
-    this.elapsed += delta;
+    this.elapsed += delta * 15;
     if (this.elapsed >= 90 * 60) {
       this.elapsed = 90 * 60;
       this.phase = 'full-time';
@@ -108,6 +109,7 @@ export class MatchEngine {
       }
       if (nearest) {
         this.owner = nearest;
+        if (nearest.team === 0) this.controlledIndex = this.players.indexOf(nearest);
         this.ballPhysics.setPosition(this.ball.position);
         this.events.push({ type: 'possession', playerId: nearest.id });
       }
@@ -186,6 +188,7 @@ export class MatchEngine {
     if (Math.abs(p.x) < 3.8 && (p.z < -38.2 || p.z > 38.2)) {
       const scoringTeam: TeamSide = p.z < 0 ? 0 : 1;
       this.score[scoringTeam] += 1;
+      this.lastScoringTeam = scoringTeam;
       this.phase = 'goal';
       this.goalPause = 2.4;
       this.events.push({ type: 'goal', scoringTeam });
