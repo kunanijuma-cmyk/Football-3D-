@@ -129,7 +129,7 @@ export class MatchEngine {
 
   private updatePossession(delta: number): void {
     if (this.owner && this.owner.mesh.position.distanceTo(this.ball.position) > 3.2) this.owner = null;
-    if (!this.owner && this.ballPhysics.velocity.lengthSq() < 95) {
+    if (!this.owner && this.actionLock <= 0 && this.ballPhysics.velocity.lengthSq() < 36) {
       let nearest: MatchPlayer | null = null;
       let best = 1.25;
       for (const player of this.players) {
