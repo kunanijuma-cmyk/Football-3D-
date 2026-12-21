@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GameEngine } from './engine/GameEngine';
 import { BallPhysics } from './football/ball/BallPhysics';
-import { PlayerMovement } from './football/players/PlayerMovement';
 
-type Control = 'up' | 'down' | 'left' | 'right' | 'pass' | 'shoot' | 'sprint';
+type Control = 'up' | 'down' | 'left' | 'right' | 'pass' | 'shoot' | 'sprint' | 'tackle' | 'switch';
+import { createFormation } from './football/match/Formation';
+import { MatchEngine } from './football/match/MatchEngine';
+import type { MatchPlayer } from './football/match/MatchTypes';
+
 export default function App() {
   const mount = useRef<HTMLDivElement>(null);
   const [score, setScore] = useState([0, 0]);
@@ -84,22 +87,42 @@ export default function App() {
       for(const side of [-1,1]){const leg=new THREE.Mesh(new THREE.CapsuleGeometry(.16,.7,3,6),mat('#18202b'));leg.position.set(side*.2,.55,0);group.add(leg);}
       group.position.set(x,0,z); scene.add(group); return group;
     };
-    const user=makePlayer(0,7,'#f0f0e8');
-    const teammates=[makePlayer(-15,12,'#f0f0e8'),makePlayer(16,15,'#f0f0e8'),makePlayer(-24,-8,'#f0f0e8'),makePlayer(23,-10,'#f0f0e8')];
-    const opponents=[makePlayer(-10,-12,'#d93636'),makePlayer(12,-17,'#d93636'),makePlayer(-28,1,'#d93636'),makePlayer(28,3,'#d93636'),makePlayer(0,-26,'#d93636')];
+    const matchPlayers: MatchPlayer[] = [];
+    for (const team of [0, 1] as const) {
+      const slots = createFormation(team);
+      slots.forEach((slot, index) => {
+        const position = new THREE.Vector3(slot.x, 0, slot.z);
+        const color = team === 0 ? '#f0f0e8' : '#d93636';
+        const mesh = makePlayer(position.x, position.z, color);
+        matchPlayers.push({
+          id: 'team-' + team + '-player-' + (index + 1),
+          team,
+          role: slot.role,
+          mesh,
+          home: position.clone(),
+          velocity: new THREE.Vector3(),
+          maxSpeed: slot.role === 'GK' ? 4.2 : 6.8,
+          stamina: 1,
+          actionCooldown: 0,
+        });
+      });
+    }
     const ball=new THREE.Mesh(new THREE.SphereGeometry(.38,20,16),new THREE.MeshStandardMaterial({color:'#f8f8f4',roughness:.45}));
     ball.position.set(1,.38,3); ball.castShadow=true; scene.add(ball);
 
     const controls=new Set<Control>();
     const simulation = new GameEngine();
-    const playerMovement = new PlayerMovement();
     const ballPhysics = new BallPhysics(ball, .38);
+    const matchEngine = new MatchEngine(matchPlayers, ball, ballPhysics);
+    let displayedHomeScore = 0;
+    let displayedAwayScore = 0;
+    let displayedClock = 0;
     let frame=0;
     let raf=0;
     let lastFrameTime=performance.now();
 
     const onKey=(e:KeyboardEvent,down:boolean)=>{
-      const map:Record<string,Control>={w:'up',ArrowUp:'up',s:'down',ArrowDown:'down',a:'left',ArrowLeft:'left',d:'right',ArrowRight:'right',Shift:'sprint',j:'pass',k:'shoot'};
+      const map:Record<string,Control>={w:'up',ArrowUp:'up',s:'down',ArrowDown:'down',a:'left',ArrowLeft:'left',d:'right',ArrowRight:'right',Shift:'sprint',j:'pass',k:'shoot',l:'tackle',q:'switch'};
       const c=map[e.key];
       if(c){e.preventDefault();down?controls.add(c):controls.delete(c);}
     };
@@ -115,39 +138,27 @@ export default function App() {
       lastFrameTime=now;
       frame++;
       simulation.update(frameDelta,(delta)=>{
-        playerMovement.update(user,{
-          up:controls.has('up'),down:controls.has('down'),
-          left:controls.has('left'),right:controls.has('right'),
-          sprint:controls.has('sprint'),
-        },delta,{minX:-53,maxX:53,minZ:-35,maxZ:35});
-
-        let kicked=false;
-        if(controls.has('pass')||controls.has('shoot')){
-          const direction=new THREE.Vector3(Math.sin(user.rotation.y),0,-Math.cos(user.rotation.y));
-          const power=controls.has('shoot')?17:10;
-          const front=user.position.clone().addScaledVector(direction,1.15);
-          ballPhysics.setPosition(new THREE.Vector3(front.x,.38,front.z));
-          ballPhysics.kick(direction,power,controls.has('shoot') ? 0.2 : 0.11);
-          controls.delete('pass');controls.delete('shoot');
-          kicked=true;
+        const snapshot = matchEngine.update(delta, {
+          moveX: Number(controls.has('right')) - Number(controls.has('left')),
+          moveY: Number(controls.has('down')) - Number(controls.has('up')),
+          sprint: controls.has('sprint'),
+          passPressed: controls.has('pass'),
+          shootPressed: controls.has('shoot'),
+          tacklePressed: controls.has('tackle'),
+          switchPressed: controls.has('switch'),
+        });
+        controls.delete('pass'); controls.delete('shoot'); controls.delete('tackle'); controls.delete('switch');
+        if (snapshot.homeScore !== displayedHomeScore || snapshot.awayScore !== displayedAwayScore) {
+          displayedHomeScore = snapshot.homeScore; displayedAwayScore = snapshot.awayScore;
+          setScore([displayedHomeScore, displayedAwayScore]);
         }
-
-        const playerToBall=new THREE.Vector2(ball.position.x-user.position.x,ball.position.z-user.position.z);
-        if(!kicked && playerToBall.length()<1.65 && !ballPhysics.isMoving){
-          const direction=new THREE.Vector3(Math.sin(user.rotation.y),0,-Math.cos(user.rotation.y));
-          const front=user.position.clone().addScaledVector(direction,1.15);
-          ballPhysics.setPosition(new THREE.Vector3(front.x,.38,front.z));
-        }else{
-          ballPhysics.update(delta);
-          ballPhysics.clampToPitch(-55,55,-37,37);
-        }
-
-        opponents.forEach((p,i)=>{p.position.x+=Math.sin(frame*.006+i)*.018*(delta*60);p.position.z+=Math.cos(frame*.005+i)*.015*(delta*60);});
-        teammates.forEach((p,i)=>{p.position.x+=Math.sin(frame*.004+i)*.01*(delta*60);});
+        const wholeSeconds = Math.floor(snapshot.elapsedSeconds);
+        if (wholeSeconds !== displayedClock) { displayedClock = wholeSeconds; setClock(wholeSeconds); }
       });
+      const activePlayer = matchEngine.controlledPlayer;
 
-      camera.position.lerp(new THREE.Vector3(user.position.x*.38,24,user.position.z+34),.035);
-      camera.lookAt(user.position.x*.3,0,user.position.z-5);
+      camera.position.lerp(new THREE.Vector3(activePlayer.mesh.position.x*.38,24,activePlayer.mesh.position.z+34),.035);
+      camera.lookAt(activePlayer.mesh.position.x*.3,0,activePlayer.mesh.position.z-5);
       renderer.render(scene,camera);
     };
     animate();
@@ -162,7 +173,7 @@ export default function App() {
 
   useEffect(()=>{if(!started)return;const id=window.setInterval(()=>setClock(v=>v+1),1000);return()=>window.clearInterval(id);},[started]);
   const press=(c:Control,down:boolean)=>{
-    const key={up:'w',down:'s',left:'a',right:'d',pass:'j',shoot:'k',sprint:'Shift'}[c];
+    const key={up:'w',down:'s',left:'a',right:'d',pass:'j',shoot:'k',sprint:'Shift',tackle:'l',switch:'q'}[c];
     window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{key,bubbles:true}));
   };
   const fmt=(s:number)=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
@@ -178,6 +189,6 @@ export default function App() {
       </div>
       <div className="actions"><button className="sprint" onPointerDown={()=>press('sprint',true)} onPointerUp={()=>press('sprint',false)} onPointerLeave={()=>press('sprint',false)}>SPRINT</button><button className="pass" onPointerDown={()=>press('pass',true)} onPointerUp={()=>press('pass',false)}>PASS</button><button className="shoot" onPointerDown={()=>press('shoot',true)} onPointerUp={()=>press('shoot',false)}>SHOOT</button></div>
     </div>
-    <footer className="hint">WASD / ARROWS TO MOVE <span>•</span> J PASS <span>•</span> K SHOOT <span>•</span> SHIFT SPRINT</footer>
+    <footer className="hint">11 VS 11 <span>•</span> MOVE <span>•</span> PASS <span>•</span> SHOOT <span>•</span> TACKLE <span>•</span> SWITCH</footer>
   </main>;
 }
