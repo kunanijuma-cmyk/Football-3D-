@@ -81,6 +81,7 @@ export class MatchEngine {
     }
 
     this.ai.update(this.players, this.ball.position, this.owner, active.id, delta);
+    this.resolvePlayerSpacing();
     this.updateCpuAttack(delta);
     this.updatePossession(delta);
     if (this.owner) this.attachBall(this.owner);
@@ -112,6 +113,26 @@ export class MatchEngine {
       player.mesh.rotation.y += diff * (1 - Math.exp(12 * delta));
     }
     player.stamina = Math.max(0, player.stamina - delta * (input.sprint ? 0.025 : 0.006));
+  }
+
+  private resolvePlayerSpacing(): void {
+    const minimum = 0.82;
+    for (let i = 0; i < this.players.length; i++) {
+      for (let j = i + 1; j < this.players.length; j++) {
+        const a = this.players[i].mesh.position;
+        const b = this.players[j].mesh.position;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const distanceSq = dx * dx + dz * dz;
+        if (distanceSq >= minimum * minimum || distanceSq < 0.0001) continue;
+        const distance = Math.sqrt(distanceSq);
+        const push = (minimum - distance) * 0.5;
+        const nx = dx / distance;
+        const nz = dz / distance;
+        a.x -= nx * push; a.z -= nz * push;
+        b.x += nx * push; b.z += nz * push;
+      }
+    }
   }
 
   private updateCpuAttack(delta: number): void {
