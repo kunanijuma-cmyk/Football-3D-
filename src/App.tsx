@@ -127,7 +127,7 @@ export default function App() {
           const power=controls.has('shoot')?17:10;
           const front=user.position.clone().addScaledVector(direction,1.15);
           ballPhysics.setPosition(new THREE.Vector3(front.x,.38,front.z));
-          ballPhysics.kick(direction,power,controls.has('shoot')?.2:.11);
+          ballPhysics.kick(direction,power,controls.has('shoot') ? 0.2 : 0.11);
           controls.delete('pass');controls.delete('shoot');
           kicked=true;
         }
