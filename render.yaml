@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: football-3d
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm run preview -- --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    autoDeploy: true
