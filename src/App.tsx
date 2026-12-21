@@ -81,10 +81,28 @@ export default function App() {
     }
     const playerMat=(color:string)=>mat(color,.62);
     const makePlayer=(x:number,z:number,color:string)=> {
-      const group=new THREE.Group(); const jersey=playerMat(color), skin=mat('#9b684b');
-      const body=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.8,4,8),jersey); body.position.y=1.45; body.castShadow=true; group.add(body);
-      const head=new THREE.Mesh(new THREE.SphereGeometry(.31,12,10),skin); head.position.y=2.35; group.add(head);
-      for(const side of [-1,1]){const leg=new THREE.Mesh(new THREE.CapsuleGeometry(.16,.7,3,6),mat('#18202b'));leg.position.set(side*.2,.55,0);group.add(leg);}
+      const group=new THREE.Group();
+      const jersey=playerMat(color), skin=mat('#9b684b'), shorts=mat('#172331'), socks=mat('#f0f0e8'), boots=mat('#111820',.42);
+      const body=new THREE.Mesh(new THREE.CapsuleGeometry(.43,.76,5,10),jersey);
+      body.position.y=1.48; body.castShadow=true; group.add(body);
+      const shortMesh=new THREE.Mesh(new THREE.CylinderGeometry(.36,.39,.42,12),shorts);
+      shortMesh.position.y=.86; shortMesh.castShadow=true; group.add(shortMesh);
+      const head=new THREE.Mesh(new THREE.SphereGeometry(.29,16,12),skin);
+      head.position.y=2.34; head.castShadow=true; group.add(head);
+      const hair=new THREE.Mesh(new THREE.SphereGeometry(.295,12,8,0,Math.PI*2,0,Math.PI*.48),mat('#202020'));
+      hair.position.y=2.42; group.add(hair);
+      for(const side of [-1,1]){
+        const sleeve=new THREE.Mesh(new THREE.CapsuleGeometry(.15,.36,3,7),jersey);
+        sleeve.position.set(side*.48,1.67,0); sleeve.rotation.z=side*.38; group.add(sleeve);
+        const arm=new THREE.Mesh(new THREE.CapsuleGeometry(.105,.42,3,6),skin);
+        arm.position.set(side*.59,1.3,0); arm.rotation.z=side*.12; group.add(arm);
+        const leg=new THREE.Mesh(new THREE.CapsuleGeometry(.145,.58,4,7),shorts);
+        leg.position.set(side*.2,.47,0); group.add(leg);
+        const sock=new THREE.Mesh(new THREE.CylinderGeometry(.105,.12,.28,10),socks);
+        sock.position.set(side*.2,.18,0); group.add(sock);
+        const boot=new THREE.Mesh(new THREE.BoxGeometry(.22,.13,.38),boots);
+        boot.position.set(side*.2,.075,-.08); group.add(boot);
+      }
       group.position.set(x,0,z); scene.add(group); return group;
     };
     const matchPlayers: MatchPlayer[] = [];
