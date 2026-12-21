@@ -276,7 +276,21 @@ export class MatchEngine {
       p.mesh.position.copy(p.home);
       p.velocity.set(0, 0, 0);
     }
-    if (this.owner) this.ball.position.set(0, 0.38, 0);
+    if (this.owner) {
+      this.owner.mesh.position.set(0, 0, 0);
+      if (team === 0) this.controlledIndex = this.players.indexOf(this.owner);
+    }
+    if (team === 1) {
+      let nearestIndex = this.controlledIndex;
+      let nearestDistance = Infinity;
+      this.players.forEach((p, index) => {
+        if (p.team !== 0) return;
+        const distance = p.mesh.position.lengthSq();
+        if (distance < nearestDistance) { nearestDistance = distance; nearestIndex = index; }
+      });
+      this.controlledIndex = nearestIndex;
+    }
+    this.ball.position.set(0, 0.38, 0);
     this.events.push({ type: 'kickoff', team });
   }
 
