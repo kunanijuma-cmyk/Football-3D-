@@ -1,0 +1,133 @@
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+
+type Control = 'up' | 'down' | 'left' | 'right' | 'pass' | 'shoot' | 'sprint';
+export default function App() {
+  const mount = useRef<HTMLDivElement>(null);
+  const [score, setScore] = useState([0, 0]);
+  const [clock, setClock] = useState(0);
+  const [started, setStarted] = useState(false);
+  const [quality, setQuality] = useState<'High' | 'Balanced'>('Balanced');
+
+  useEffect(() => {
+    if (!mount.current) return;
+    const host = mount.current;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#9bb7c6');
+    scene.fog = new THREE.Fog('#9bb7c6', 65, 145);
+    const camera = new THREE.PerspectiveCamera(48, host.clientWidth / host.clientHeight, 0.1, 250);
+    camera.position.set(0, 24, 34);
+    const renderer = new THREE.WebGLRenderer({ antialias: quality === 'High', powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality === 'High' ? 1.6 : 1.15));
+    renderer.setSize(host.clientWidth, host.clientHeight);
+    renderer.shadowMap.enabled = quality === 'High';
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    host.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight(0xd9edff, 0x36552b, 2.0));
+    const sun = new THREE.DirectionalLight(0xfff3d7, 3.2);
+    sun.position.set(-25, 45, 18); sun.castShadow = quality === 'High';
+    sun.shadow.mapSize.set(1024, 1024); scene.add(sun);
+
+    const mat = (color: string, roughness = 0.8) => new THREE.MeshStandardMaterial({ color, roughness });
+    const grass = new THREE.Mesh(new THREE.PlaneGeometry(112, 76), mat('#237b3e'));
+    grass.rotation.x = -Math.PI / 2; grass.receiveShadow = true; scene.add(grass);
+    for (let i = 0; i < 12; i++) {
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(112, 76 / 12), mat(i % 2 ? '#278443' : '#2d8b48'));
+      stripe.rotation.x = -Math.PI / 2; stripe.position.set(0, 0.012, -38 + (i + .5) * (76 / 12)); scene.add(stripe);
+    }
+    const white = mat('#f4f5e9', 0.55);
+    const line = (w:number,h:number,x:number,z:number) => { const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),white); m.rotation.x=-Math.PI/2; m.position.set(x,.035,z); scene.add(m); };
+    line(112,.16,0,0); line(.16,76,0,0); line(112,.16,0,-38); line(112,.16,0,38); line(.16,76,-56,0); line(.16,76,56,0);
+    const circle = new THREE.Mesh(new THREE.RingGeometry(9.05,9.22,64),white); circle.rotation.x=-Math.PI/2; circle.position.y=.04; scene.add(circle);
+    const spot = new THREE.Mesh(new THREE.CircleGeometry(.22,24),white); spot.rotation.x=-Math.PI/2; spot.position.set(0,.045,0); scene.add(spot);
+    for (const z of [-38,38]) {
+      const box = new THREE.Mesh(new THREE.PlaneGeometry(40,16),white); box.rotation.x=-Math.PI/2; box.position.set(0,.03,z + (z<0?8:-8)); scene.add(box);
+      const small = new THREE.Mesh(new THREE.PlaneGeometry(18,6),white); small.rotation.x=-Math.PI/2; small.position.set(0,.032,z + (z<0?3:-3)); scene.add(small);
+      const goal = new THREE.Group();
+      const postMat=mat('#f5f5f0',.35);
+      for (const [x,y] of [[-3.7,0],[3.7,0],[-3.7,2.5],[3.7,2.5]] as number[][]) {
+        const p=new THREE.Mesh(new THREE.BoxGeometry(.16,.16,.16),postMat); p.position.set(x,y,z<0?-40:40); goal.add(p);
+      }
+      const bar=new THREE.Mesh(new THREE.BoxGeometry(7.4,.16,.16),postMat); bar.position.set(0,2.5,z<0?-40:40); goal.add(bar);
+      for(const x of [-3.7,3.7]){const p=new THREE.Mesh(new THREE.BoxGeometry(.16,2.5,.16),postMat);p.position.set(x,1.25,z<0?-40:40);goal.add(p);}
+      scene.add(goal);
+    }
+    // Stadium bowl: four stepped stands around the pitch.
+    const standMat=mat('#263b4d');
+    for(let tier=0;tier<5;tier++){
+      const y=3+tier*1.45, scale=1+tier*.035;
+      for(const [x,z,sx,sz] of [[0,-49,125,13],[0,49,125,13],[-64,0,13,95],[64,0,13,95]] as number[][]){
+        const stand=new THREE.Mesh(new THREE.BoxGeometry(sx*scale,1.35,sz*scale),standMat);
+        stand.position.set(x,y,z); stand.castShadow=true; scene.add(stand);
+      }
+    }
+    const crowdColors=['#e9e3d1','#d84b39','#e2b84e','#326bb0','#f4f4f4'];
+    for(let i=0;i<850;i++){
+      const side=i%4, a=Math.random(), b=Math.random();
+      const x=side<2?(a-.5)*118:(side===2?-1:1)*(61+b*9);
+      const z=side<2?(side===0?-1:1)*(43+b*12):(a-.5)*82;
+      const person=new THREE.Mesh(new THREE.BoxGeometry(.24,.48,.22),mat(crowdColors[i%crowdColors.length]));
+      person.position.set(x,4.2+Math.floor(b*4)*1.4,z); scene.add(person);
+    }
+    const playerMat=(color:string)=>mat(color,.62);
+    const makePlayer=(x:number,z:number,color:string)=> {
+      const group=new THREE.Group(); const jersey=playerMat(color), skin=mat('#9b684b');
+      const body=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.8,4,8),jersey); body.position.y=1.45; body.castShadow=true; group.add(body);
+      const head=new THREE.Mesh(new THREE.SphereGeometry(.31,12,10),skin); head.position.y=2.35; group.add(head);
+      for(const side of [-1,1]){const leg=new THREE.Mesh(new THREE.CapsuleGeometry(.16,.7,3,6),mat('#18202b'));leg.position.set(side*.2,.55,0);group.add(leg);}
+      group.position.set(x,0,z); scene.add(group); return group;
+    };
+    const user=makePlayer(0,7,'#f0f0e8');
+    const teammates=[makePlayer(-15,12,'#f0f0e8'),makePlayer(16,15,'#f0f0e8'),makePlayer(-24,-8,'#f0f0e8'),makePlayer(23,-10,'#f0f0e8')];
+    const opponents=[makePlayer(-10,-12,'#d93636'),makePlayer(12,-17,'#d93636'),makePlayer(-28,1,'#d93636'),makePlayer(28,3,'#d93636'),makePlayer(0,-26,'#d93636')];
+    const ball=new THREE.Mesh(new THREE.SphereGeometry(.38,20,16),new THREE.MeshStandardMaterial({color:'#f8f8f4',roughness:.45}));
+    ball.position.set(1,.4,3); ball.castShadow=true; scene.add(ball);
+    const controls=new Set<Control>(); let ballVelocity=new THREE.Vector3(); let frame=0; let raf=0;
+    const onKey=(e:KeyboardEvent,down:boolean)=>{const map:Record<string,Control>={w:'up',ArrowUp:'up',s:'down',ArrowDown:'down',a:'left',ArrowLeft:'left',d:'right',ArrowRight:'right',Shift:'sprint',j:'pass',k:'shoot'};const c=map[e.key];if(c){e.preventDefault();down?controls.add(c):controls.delete(c);}};
+    const keydown=(e:KeyboardEvent)=>onKey(e,true), keyup=(e:KeyboardEvent)=>onKey(e,false);
+    window.addEventListener('keydown',keydown);window.addEventListener('keyup',keyup);
+    const resize=()=>{camera.aspect=host.clientWidth/host.clientHeight;camera.updateProjectionMatrix();renderer.setSize(host.clientWidth,host.clientHeight);};
+    const observer=new ResizeObserver(resize);observer.observe(host);
+    const animate=()=>{raf=requestAnimationFrame(animate);frame++;
+      const speed=controls.has('sprint')?.34:.23;
+      if(controls.has('up'))user.position.z-=speed;if(controls.has('down'))user.position.z+=speed;
+      if(controls.has('left'))user.position.x-=speed;if(controls.has('right'))user.position.x+=speed;
+      user.position.x=THREE.MathUtils.clamp(user.position.x,-53,53);user.position.z=THREE.MathUtils.clamp(user.position.z,-35,35);
+      if(controls.has('pass')||controls.has('shoot')){const dir=new THREE.Vector3(0,0,-1);ballVelocity.add(dir.multiplyScalar(controls.has('shoot')?1.5:.8));controls.delete('pass');controls.delete('shoot');}
+      const toBall=new THREE.Vector3(user.position.x-ball.position.x,0,user.position.z-ball.position.z);
+      if(toBall.length()<1.7){ball.position.x=user.position.x;ball.position.z=user.position.z-1.2;}
+      else {ball.position.add(ballVelocity);ballVelocity.multiplyScalar(.97);}
+      ball.position.x=THREE.MathUtils.clamp(ball.position.x,-55,55);ball.position.z=THREE.MathUtils.clamp(ball.position.z,-37,37);
+      ball.position.y=.38+Math.abs(Math.sin(frame*.12))*Math.min(.18,ballVelocity.length()*.1);
+      opponents.forEach((p,i)=>{p.position.x+=Math.sin(frame*.006+i)*.018;p.position.z+=Math.cos(frame*.005+i)*.015;});
+      teammates.forEach((p,i)=>{p.position.x+=Math.sin(frame*.004+i)*.01;});
+      camera.position.lerp(new THREE.Vector3(user.position.x*.38,24,user.position.z+34),.035);
+      camera.lookAt(user.position.x*.3,0,user.position.z-5);
+      renderer.render(scene,camera);
+    }; animate();
+    const cleanup=()=>{cancelAnimationFrame(raf);observer.disconnect();window.removeEventListener('keydown',keydown);window.removeEventListener('keyup',keyup);renderer.dispose();host.removeChild(renderer.domElement);};
+    return cleanup;
+  },[quality]);
+
+  useEffect(()=>{if(!started)return;const id=window.setInterval(()=>setClock(v=>v+1),1000);return()=>window.clearInterval(id);},[started]);
+  const press=(c:Control,down:boolean)=>{const key={up:'w',down:'s',left:'a',right:'d',pass:'j',shoot:'k',sprint:'Shift'}[c];window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{key,bubbles:true}));};
+  const fmt=(s:number)=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+  return <main className="game-shell">
+    <div className="scene" ref={mount}/>
+    <header className="topbar"><div className="brand"><span className="brand-mark">F3</span><span>FOOTBALL <b>3D</b></span></div><div className="scoreboard"><span>HOME</span><strong>{score[0]} : {score[1]}</strong><span>AWAY</span><small>{fmt(clock)}</small></div><button className="quality" onClick={()=>setQuality(q=>q==='High'?'Balanced':'High')}>{quality} graphics</button></header>
+    {!started&&<div className="welcome"><div className="eyebrow">NEXT GENERATION FOOTBALL</div><h1>THE GAME<br/><em>STARTS HERE.</em></h1><p>3D stadium • Live match camera • Touch controls</p><button className="start" onClick={()=>setStarted(true)}>KICK OFF <span>→</span></button></div>}
+    <div className="match-tag">EXHIBITION MATCH <span>•</span> 90 MIN</div>
+    <div className="controls">
+      <div className="dpad">
+        <button onPointerDown={()=>press('up',true)} onPointerUp={()=>press('up',false)} onPointerLeave={()=>press('up',false)}>▲</button>
+        <div><button onPointerDown={()=>press('left',true)} onPointerUp={()=>press('left',false)} onPointerLeave={()=>press('left',false)}>◀</button><button onPointerDown={()=>press('down',true)} onPointerUp={()=>press('down',false)} onPointerLeave={()=>press('down',false)}>▼</button><button onPointerDown={()=>press('right',true)} onPointerUp={()=>press('right',false)} onPointerLeave={()=>press('right',false)}>▶</button></div>
+      </div>
+      <div className="actions"><button className="sprint" onPointerDown={()=>press('sprint',true)} onPointerUp={()=>press('sprint',false)} onPointerLeave={()=>press('sprint',false)}>SPRINT</button><button className="pass" onPointerDown={()=>press('pass',true)} onPointerUp={()=>press('pass',false)}>PASS</button><button className="shoot" onPointerDown={()=>press('shoot',true)} onPointerUp={()=>press('shoot',false)}>SHOOT</button></div>
+    </div>
+    <footer className="hint">WASD / ARROWS TO MOVE <span>•</span> J PASS <span>•</span> K SHOOT <span>•</span> SHIFT SPRINT</footer>
+  </main>;
+}
