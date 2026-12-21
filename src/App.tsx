@@ -73,13 +73,24 @@ export default function App() {
       }
     }
     const crowdColors=['#e9e3d1','#d84b39','#e2b84e','#326bb0','#f4f4f4'];
+    const crowd = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(.24,.48,.22),
+      new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .9 }),
+      850,
+    );
+    const crowdDummy = new THREE.Object3D();
     for(let i=0;i<850;i++){
       const side=i%4, a=Math.random(), b=Math.random();
       const x=side<2?(a-.5)*118:(side===2?-1:1)*(61+b*9);
       const z=side<2?(side===0?-1:1)*(43+b*12):(a-.5)*82;
-      const person=new THREE.Mesh(new THREE.BoxGeometry(.24,.48,.22),mat(crowdColors[i%crowdColors.length]));
-      person.position.set(x,4.2+Math.floor(b*4)*1.4,z); scene.add(person);
+      crowdDummy.position.set(x,4.2+Math.floor(b*4)*1.4,z);
+      crowdDummy.updateMatrix();
+      crowd.setMatrixAt(i,crowdDummy.matrix);
+      crowd.setColorAt(i,new THREE.Color(crowdColors[i%crowdColors.length]));
     }
+    crowd.instanceMatrix.needsUpdate = true;
+    if (crowd.instanceColor) crowd.instanceColor.needsUpdate = true;
+    scene.add(crowd);
     const playerMat=(color:string)=>mat(color,.62);
     const makePlayer=(x:number,z:number,color:string)=> {
       const group=new THREE.Group();
@@ -188,6 +199,13 @@ export default function App() {
     const cleanup=()=>{
       cancelAnimationFrame(raf);observer.disconnect();
       window.removeEventListener('keydown',keydown);window.removeEventListener('keyup',keyup);
+      scene.traverse(object=>{
+        const mesh=object as THREE.Mesh;
+        if(mesh.geometry) mesh.geometry.dispose();
+        const material=mesh.material;
+        if(Array.isArray(material)) material.forEach(item=>item.dispose());
+        else if(material) material.dispose();
+      });
       renderer.dispose();
       if(renderer.domElement.parentElement===host)host.removeChild(renderer.domElement);
     };
