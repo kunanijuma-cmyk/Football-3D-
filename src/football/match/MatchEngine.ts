@@ -19,6 +19,8 @@ export class MatchEngine {
   private goalPause = 0;
   private lastScoringTeam: TeamSide = 0;
   private cpuActionTimer = 0;
+  private halfTimePlayed = false;
+  private halfTimePause = 0;
   private lastInput: MatchInput = ZERO_INPUT;
   private events: MatchEvent[] = [];
 
@@ -38,6 +40,11 @@ export class MatchEngine {
     this.actionLock = Math.max(0, this.actionLock - delta);
 
     if (this.phase === 'full-time') return this.snapshot();
+    if (this.phase === 'half-time') {
+      this.halfTimePause -= delta;
+      if (this.halfTimePause <= 0) { this.phase = 'playing'; this.resetKickoff(1); }
+      return this.snapshot();
+    }
     if (this.phase === 'goal') {
       this.goalPause -= delta;
       if (this.goalPause <= 0) {
@@ -48,6 +55,13 @@ export class MatchEngine {
     }
 
     this.elapsed += delta * 15;
+    if (!this.halfTimePlayed && this.elapsed >= 45 * 60) {
+      this.elapsed = 45 * 60;
+      this.halfTimePlayed = true;
+      this.phase = 'half-time';
+      this.halfTimePause = 2.5;
+      return this.snapshot();
+    }
     if (this.elapsed >= 90 * 60) {
       this.elapsed = 90 * 60;
       this.phase = 'full-time';
@@ -72,7 +86,7 @@ export class MatchEngine {
     if (this.owner) this.attachBall(this.owner);
     else {
       this.ballPhysics.update(delta);
-      this.checkGoalOrOut();
+      if (!this.tryGoalkeeperSave()) this.checkGoalOrOut();
     }
     this.lastInput = { ...input };
     return this.snapshot();
@@ -210,6 +224,19 @@ export class MatchEngine {
     const forward = new THREE.Vector3(Math.sin(player.mesh.rotation.y), 0, -Math.cos(player.mesh.rotation.y));
     this.ball.position.copy(player.mesh.position).addScaledVector(forward, 1.1);
     this.ball.position.y = 0.38;
+  }
+
+  private tryGoalkeeperSave(): boolean {
+    if (this.ball.position.y > 2.8 || this.ballPhysics.velocity.lengthSq() < 16) return false;
+    for (const keeper of this.players) {
+      if (keeper.role !== 'GK' || keeper.mesh.position.distanceTo(this.ball.position) > 1.55) continue;
+      this.ballPhysics.setPosition(new THREE.Vector3(keeper.mesh.position.x, 0.38, keeper.mesh.position.z));
+      this.owner = keeper;
+      this.actionLock = 0.3;
+      this.events.push({ type: 'possession', playerId: keeper.id });
+      return true;
+    }
+    return false;
   }
 
   private checkGoalOrOut(): void {
