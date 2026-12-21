@@ -11,6 +11,7 @@ import { PlayerAnimator } from './football/players/PlayerAnimator';
 
 export default function App() {
   const mount = useRef<HTMLDivElement>(null);
+  const startedRef = useRef(false);
   const [score, setScore] = useState([0, 0]);
   const [clock, setClock] = useState(0);
   const [started, setStarted] = useState(false);
@@ -170,7 +171,7 @@ export default function App() {
       const frameDelta=(now-lastFrameTime)/1000;
       lastFrameTime=now;
       frame++;
-      simulation.update(frameDelta,(delta)=>{
+      if (startedRef.current) simulation.update(frameDelta,(delta)=>{
         const snapshot = matchEngine.update(delta, {
           moveX: Number(controls.has('right')) - Number(controls.has('left')),
           moveY: Number(controls.has('down')) - Number(controls.has('up')),
@@ -221,7 +222,7 @@ export default function App() {
   return <main className="game-shell">
     <div className="scene" ref={mount}/>
     <header className="topbar"><div className="brand"><span className="brand-mark">F3</span><span>FOOTBALL <b>3D</b></span></div><div className="scoreboard"><span>HOME</span><strong>{score[0]} : {score[1]}</strong><span>AWAY</span><small>{fmt(clock)}</small></div><button className="quality" onClick={()=>setQuality(q=>q==='High'?'Balanced':'High')}>{quality} graphics</button></header>
-    {!started&&<div className="welcome"><div className="eyebrow">NEXT GENERATION FOOTBALL</div><h1>THE GAME<br/><em>STARTS HERE.</em></h1><p>3D stadium • Live match camera • Touch controls</p><button className="start" onClick={()=>setStarted(true)}>KICK OFF <span>→</span></button></div>}
+    {!started&&<div className="welcome"><div className="eyebrow">NEXT GENERATION FOOTBALL</div><h1>THE GAME<br/><em>STARTS HERE.</em></h1><p>3D stadium • Live match camera • Touch controls</p><button className="start" onClick={()=>{startedRef.current=true;setStarted(true);}}>KICK OFF <span>→</span></button></div>}
     <div className="match-tag">EXHIBITION MATCH <span>•</span> 90 MIN</div>
     <div className="controls">
       <div className="dpad">
