@@ -12,10 +12,10 @@ import { PlayerAnimator } from './football/players/PlayerAnimator';
 export default function App() {
   const mount = useRef<HTMLDivElement>(null);
   const startedRef = useRef(false);
+  const controlsRef = useRef(new Set<Control>());
   const [score, setScore] = useState([0, 0]);
   const [clock, setClock] = useState(0);
   const [started, setStarted] = useState(false);
-  const [quality, setQuality] = useState<'High' | 'Balanced'>('Balanced');
 
   useEffect(() => {
     if (!mount.current) return;
@@ -25,10 +25,10 @@ export default function App() {
     scene.fog = new THREE.Fog('#9bb7c6', 65, 145);
     const camera = new THREE.PerspectiveCamera(48, host.clientWidth / host.clientHeight, 0.1, 250);
     camera.position.set(0, 24, 34);
-    const renderer = new THREE.WebGLRenderer({ antialias: quality === 'High', powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality === 'High' ? 1.6 : 1.15));
+    const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.2));
     renderer.setSize(host.clientWidth, host.clientHeight);
-    renderer.shadowMap.enabled = quality === 'High';
+    renderer.shadowMap.enabled = false;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -37,7 +37,7 @@ export default function App() {
 
     scene.add(new THREE.HemisphereLight(0xd9edff, 0x36552b, 2.0));
     const sun = new THREE.DirectionalLight(0xfff3d7, 3.2);
-    sun.position.set(-25, 45, 18); sun.castShadow = quality === 'High';
+    sun.position.set(-25, 45, 18); sun.castShadow = false;
     sun.shadow.mapSize.set(1024, 1024); scene.add(sun);
 
     const mat = (color: string, roughness = 0.8) => new THREE.MeshStandardMaterial({ color, roughness });
@@ -143,7 +143,6 @@ export default function App() {
     const ball=new THREE.Mesh(new THREE.SphereGeometry(.38,20,16),new THREE.MeshStandardMaterial({color:'#f8f8f4',roughness:.45}));
     ball.position.set(1,.38,3); ball.castShadow=true; scene.add(ball);
 
-    const controls=new Set<Control>();
     const simulation = new GameEngine();
     const ballPhysics = new BallPhysics(ball, .38);
     const matchEngine = new MatchEngine(matchPlayers, ball, ballPhysics);
@@ -158,7 +157,7 @@ export default function App() {
     const onKey=(e:KeyboardEvent,down:boolean)=>{
       const map:Record<string,Control>={w:'up',ArrowUp:'up',s:'down',ArrowDown:'down',a:'left',ArrowLeft:'left',d:'right',ArrowRight:'right',Shift:'sprint',j:'pass',k:'shoot',l:'tackle',q:'switch'};
       const c=map[e.key];
-      if(c){e.preventDefault();down?controls.add(c):controls.delete(c);}
+      if(c){e.preventDefault();down?controlsRef.current.add(c):controlsRef.current.delete(c);}
     };
     const keydown=(e:KeyboardEvent)=>onKey(e,true), keyup=(e:KeyboardEvent)=>onKey(e,false);
     window.addEventListener('keydown',keydown);window.addEventListener('keyup',keyup);
@@ -173,15 +172,15 @@ export default function App() {
       frame++;
       if (startedRef.current) simulation.update(frameDelta,(delta)=>{
         const snapshot = matchEngine.update(delta, {
-          moveX: Number(controls.has('right')) - Number(controls.has('left')),
-          moveY: Number(controls.has('down')) - Number(controls.has('up')),
-          sprint: controls.has('sprint'),
-          passPressed: controls.has('pass'),
-          shootPressed: controls.has('shoot'),
-          tacklePressed: controls.has('tackle'),
-          switchPressed: controls.has('switch'),
+          moveX: Number(controlsRef.current.has('right')) - Number(controlsRef.current.has('left')),
+          moveY: Number(controlsRef.current.has('down')) - Number(controlsRef.current.has('up')),
+          sprint: controlsRef.current.has('sprint'),
+          passPressed: controlsRef.current.has('pass'),
+          shootPressed: controlsRef.current.has('shoot'),
+          tacklePressed: controlsRef.current.has('tackle'),
+          switchPressed: controlsRef.current.has('switch'),
         });
-        controls.delete('pass'); controls.delete('shoot'); controls.delete('tackle'); controls.delete('switch');
+        controlsRef.current.delete('pass'); controlsRef.current.delete('shoot'); controlsRef.current.delete('tackle'); controlsRef.current.delete('switch');
         if (snapshot.homeScore !== displayedHomeScore || snapshot.awayScore !== displayedAwayScore) {
           displayedHomeScore = snapshot.homeScore; displayedAwayScore = snapshot.awayScore;
           setScore([displayedHomeScore, displayedAwayScore]);
@@ -211,25 +210,23 @@ export default function App() {
       if(renderer.domElement.parentElement===host)host.removeChild(renderer.domElement);
     };
     return cleanup;
-  },[quality]);
+  },[]);
 
-  useEffect(()=>{if(!started)return;const id=window.setInterval(()=>setClock(v=>v+1),1000);return()=>window.clearInterval(id);},[started]);
   const press=(c:Control,down:boolean)=>{
-    const key={up:'w',down:'s',left:'a',right:'d',pass:'j',shoot:'k',sprint:'Shift',tackle:'l',switch:'q'}[c];
-    window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{key,bubbles:true}));
+    if (down) controlsRef.current.add(c); else controlsRef.current.delete(c);
   };
-  const fmt=(s:number)=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+  const fmt=(s:number)=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(Math.floor(s%60)).padStart(2,'0')}`;
   return <main className="game-shell">
     <div className="scene" ref={mount}/>
-    <header className="topbar"><div className="brand"><span className="brand-mark">F3</span><span>FOOTBALL <b>3D</b></span></div><div className="scoreboard"><span>HOME</span><strong>{score[0]} : {score[1]}</strong><span>AWAY</span><small>{fmt(clock)}</small></div><button className="quality" onClick={()=>setQuality(q=>q==='High'?'Balanced':'High')}>{quality} graphics</button></header>
+    <header className="topbar"><div className="brand"><span className="brand-mark">F3</span><span>FOOTBALL <b>3D</b></span></div><div className="scoreboard"><span>HOME</span><strong>{score[0]} : {score[1]}</strong><span>AWAY</span><small>{fmt(clock)}</small></div></header>
     {!started&&<div className="welcome"><div className="eyebrow">NEXT GENERATION FOOTBALL</div><h1>THE GAME<br/><em>STARTS HERE.</em></h1><p>3D stadium • Live match camera • Touch controls</p><button className="start" onClick={()=>{startedRef.current=true;setStarted(true);}}>KICK OFF <span>→</span></button></div>}
     <div className="match-tag">EXHIBITION MATCH <span>•</span> 90 MIN</div>
     <div className="controls">
       <div className="dpad">
-        <button onPointerDown={()=>press('up',true)} onPointerUp={()=>press('up',false)} onPointerLeave={()=>press('up',false)}>▲</button>
-        <div><button onPointerDown={()=>press('left',true)} onPointerUp={()=>press('left',false)} onPointerLeave={()=>press('left',false)}>◀</button><button onPointerDown={()=>press('down',true)} onPointerUp={()=>press('down',false)} onPointerLeave={()=>press('down',false)}>▼</button><button onPointerDown={()=>press('right',true)} onPointerUp={()=>press('right',false)} onPointerLeave={()=>press('right',false)}>▶</button></div>
+        <button onPointerDown={()=>press('up',true)} onPointerUp={()=>press('up',false)} onPointerLeave={()=>press('up',false)} onPointerCancel={()=>press('up',false)}>▲</button>
+        <div><button onPointerDown={()=>press('left',true)} onPointerUp={()=>press('left',false)} onPointerLeave={()=>press('left',false)} onPointerCancel={()=>press('left',false)}>◀</button><button onPointerDown={()=>press('down',true)} onPointerUp={()=>press('down',false)} onPointerLeave={()=>press('down',false)} onPointerCancel={()=>press('down',false)}>▼</button><button onPointerDown={()=>press('right',true)} onPointerUp={()=>press('right',false)} onPointerLeave={()=>press('right',false)} onPointerCancel={()=>press('right',false)}>▶</button></div>
       </div>
-      <div className="actions"><button className="sprint" onPointerDown={()=>press('sprint',true)} onPointerUp={()=>press('sprint',false)} onPointerLeave={()=>press('sprint',false)}>SPRINT</button><button className="pass" onPointerDown={()=>press('pass',true)} onPointerUp={()=>press('pass',false)} onPointerLeave={()=>press('pass',false)}>PASS</button><button className="shoot" onPointerDown={()=>press('shoot',true)} onPointerUp={()=>press('shoot',false)} onPointerLeave={()=>press('shoot',false)}>SHOOT</button><button className="tackle" onPointerDown={()=>press('tackle',true)} onPointerUp={()=>press('tackle',false)} onPointerLeave={()=>press('tackle',false)}>TACKLE</button><button className="switch" onPointerDown={()=>press('switch',true)} onPointerUp={()=>press('switch',false)} onPointerLeave={()=>press('switch',false)}>SWITCH</button></div>
+      <div className="actions"><button className="sprint" onPointerDown={()=>press('sprint',true)} onPointerUp={()=>press('sprint',false)} onPointerLeave={()=>press('sprint',false)} onPointerCancel={()=>press('sprint',false)}>SPRINT</button><button className="pass" onPointerDown={()=>press('pass',true)} onPointerUp={()=>press('pass',false)} onPointerLeave={()=>press('pass',false)} onPointerCancel={()=>press('pass',false)}>PASS</button><button className="shoot" onPointerDown={()=>press('shoot',true)} onPointerUp={()=>press('shoot',false)} onPointerLeave={()=>press('shoot',false)} onPointerCancel={()=>press('shoot',false)}>SHOOT</button><button className="tackle" onPointerDown={()=>press('tackle',true)} onPointerUp={()=>press('tackle',false)} onPointerLeave={()=>press('tackle',false)} onPointerCancel={()=>press('tackle',false)}>TACKLE</button><button className="switch" onPointerDown={()=>press('switch',true)} onPointerUp={()=>press('switch',false)} onPointerLeave={()=>press('switch',false)} onPointerCancel={()=>press('switch',false)}>SWITCH</button></div>
     </div>
     <footer className="hint">11 VS 11 <span>•</span> MOVE <span>•</span> PASS <span>•</span> SHOOT <span>•</span> TACKLE <span>•</span> SWITCH</footer>
   </main>;
