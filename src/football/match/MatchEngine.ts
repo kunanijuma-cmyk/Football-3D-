@@ -84,6 +84,7 @@ export class MatchEngine {
     this.resolvePlayerSpacing();
     this.updateCpuAttack(delta);
     this.updatePossession(delta);
+    if (this.owner?.team === 1) this.selectNearestDefender();
     if (this.owner) this.attachBall(this.owner);
     else {
       this.ballPhysics.update(delta);
@@ -214,7 +215,7 @@ export class MatchEngine {
     if (!target) return;
     this.releaseBall(player);
     const direction = target.mesh.position.clone().sub(this.ball.position).normalize();
-    this.ballPhysics.kick(direction, THREE.MathUtils.clamp(player.mesh.position.distanceTo(target.mesh.position) * 0.48, 8, 16), 0.055);
+    this.ballPhysics.kick(direction, THREE.MathUtils.clamp(player.mesh.position.distanceTo(target.mesh.position) * 0.40, 7, 13), 0.045);
     this.owner = null;
     this.actionLock = 0.35;
     this.events.push({ type: 'pass', team: player.team });
@@ -226,7 +227,7 @@ export class MatchEngine {
     const goalZ = player.team === 0 ? -39 : 39;
     const target = new THREE.Vector3(THREE.MathUtils.clamp(-this.ball.position.x * 0.18, -2.6, 2.6), 0, goalZ);
     const direction = target.sub(this.ball.position).normalize();
-    this.ballPhysics.kick(direction, 20 + player.stamina * 2, 0.2);
+    this.ballPhysics.kick(direction, 15 + player.stamina * 2, 0.16);
     this.owner = null;
     this.actionLock = 0.65;
     this.events.push({ type: 'shot', team: player.team });
@@ -276,6 +277,18 @@ export class MatchEngine {
       p.z = THREE.MathUtils.clamp(p.z, -39, 39);
       this.ballPhysics.velocity.multiplyScalar(-0.25);
     }
+  }
+
+  private selectNearestDefender(): void {
+    const ball = this.ball.position;
+    let bestIndex = this.controlledIndex;
+    let bestDistance = Infinity;
+    this.players.forEach((player, index) => {
+      if (player.team !== 0) return;
+      const distance = player.mesh.position.distanceToSquared(ball);
+      if (distance < bestDistance) { bestDistance = distance; bestIndex = index; }
+    });
+    this.controlledIndex = bestIndex;
   }
 
   private switchPlayer(): void {
