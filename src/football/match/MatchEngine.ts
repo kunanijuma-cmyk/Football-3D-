@@ -18,6 +18,7 @@ export class MatchEngine {
   private actionLock = 0;
   private goalPause = 0;
   private lastScoringTeam: TeamSide = 0;
+  private cpuActionTimer = 0;
   private lastInput: MatchInput = ZERO_INPUT;
   private events: MatchEvent[] = [];
 
@@ -66,6 +67,7 @@ export class MatchEngine {
     }
 
     this.ai.update(this.players, this.ball.position, this.owner, active.id, delta);
+    this.updateCpuAttack(delta);
     this.updatePossession(delta);
     if (this.owner) this.attachBall(this.owner);
     else {
@@ -96,6 +98,33 @@ export class MatchEngine {
       player.mesh.rotation.y += diff * (1 - Math.exp(12 * delta));
     }
     player.stamina = Math.max(0, player.stamina - delta * (input.sprint ? 0.025 : 0.006));
+  }
+
+  private updateCpuAttack(delta: number): void {
+    this.cpuActionTimer = Math.max(0, this.cpuActionTimer - delta);
+    const attacker = this.owner;
+    if (!attacker || attacker.team !== 1 || this.cpuActionTimer > 0) return;
+    const goal = new THREE.Vector3(0, 0, 39);
+    const distanceToGoal = attacker.mesh.position.distanceTo(goal);
+    const forward = goal.clone().sub(attacker.mesh.position).normalize();
+    const targetYaw = Math.atan2(-forward.x, -forward.z);
+    let angle = ((targetYaw - attacker.mesh.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    attacker.mesh.rotation.y += angle * Math.min(1, delta * 7);
+    const nearbyDefender = this.players.some(p =>
+      p.team === 0 && p.mesh.position.distanceTo(attacker.mesh.position) < 3.8
+    );
+    if (distanceToGoal < 24) {
+      this.shoot(attacker);
+      this.cpuActionTimer = 1.1;
+    } else if (nearbyDefender) {
+      const teammate = this.players
+        .filter(p => p.team === 1 && p.id !== attacker.id)
+        .sort((a, b) => a.mesh.position.distanceToSquared(attacker.mesh.position) - b.mesh.position.distanceToSquared(attacker.mesh.position))[0];
+      if (teammate) {
+        this.pass(attacker);
+        this.cpuActionTimer = 1.25;
+      }
+    }
   }
 
   private updatePossession(delta: number): void {
