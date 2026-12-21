@@ -235,7 +235,7 @@ export class MatchEngine {
     let bestIndex = this.controlledIndex;
     let best = Infinity;
     this.players.forEach((p, i) => {
-      if (p.team !== 0) return;
+      if (p.team !== 0 || i === this.controlledIndex) return;
       const d = p.mesh.position.distanceToSquared(ball);
       if (d < best) { best = d; bestIndex = i; }
     });
