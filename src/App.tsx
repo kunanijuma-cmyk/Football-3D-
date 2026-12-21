@@ -7,6 +7,7 @@ type Control = 'up' | 'down' | 'left' | 'right' | 'pass' | 'shoot' | 'sprint' | 
 import { createFormation } from './football/match/Formation';
 import { MatchEngine } from './football/match/MatchEngine';
 import type { MatchPlayer } from './football/match/MatchTypes';
+import { PlayerAnimator } from './football/players/PlayerAnimator';
 
 export default function App() {
   const mount = useRef<HTMLDivElement>(null);
@@ -82,6 +83,7 @@ export default function App() {
     const playerMat=(color:string)=>mat(color,.62);
     const makePlayer=(x:number,z:number,color:string)=> {
       const group=new THREE.Group();
+      const animatedLegs: THREE.Mesh[] = [], animatedArms: THREE.Mesh[] = [];
       const jersey=playerMat(color), skin=mat('#9b684b'), shorts=mat('#172331'), socks=mat('#f0f0e8'), boots=mat('#111820',.42);
       const body=new THREE.Mesh(new THREE.CapsuleGeometry(.43,.76,5,10),jersey);
       body.position.y=1.48; body.castShadow=true; group.add(body);
@@ -95,14 +97,15 @@ export default function App() {
         const sleeve=new THREE.Mesh(new THREE.CapsuleGeometry(.15,.36,3,7),jersey);
         sleeve.position.set(side*.48,1.67,0); sleeve.rotation.z=side*.38; group.add(sleeve);
         const arm=new THREE.Mesh(new THREE.CapsuleGeometry(.105,.42,3,6),skin);
-        arm.position.set(side*.59,1.3,0); arm.rotation.z=side*.12; group.add(arm);
+        arm.position.set(side*.59,1.3,0); arm.rotation.z=side*.12; group.add(arm); animatedArms.push(arm);
         const leg=new THREE.Mesh(new THREE.CapsuleGeometry(.145,.58,4,7),shorts);
-        leg.position.set(side*.2,.47,0); group.add(leg);
+        leg.position.set(side*.2,.47,0); group.add(leg); animatedLegs.push(leg);
         const sock=new THREE.Mesh(new THREE.CylinderGeometry(.105,.12,.28,10),socks);
         sock.position.set(side*.2,.18,0); group.add(sock);
         const boot=new THREE.Mesh(new THREE.BoxGeometry(.22,.13,.38),boots);
         boot.position.set(side*.2,.075,-.08); group.add(boot);
       }
+      group.userData.animationParts = { legs: animatedLegs, arms: animatedArms };
       group.position.set(x,0,z); scene.add(group); return group;
     };
     const matchPlayers: MatchPlayer[] = [];
@@ -132,6 +135,7 @@ export default function App() {
     const simulation = new GameEngine();
     const ballPhysics = new BallPhysics(ball, .38);
     const matchEngine = new MatchEngine(matchPlayers, ball, ballPhysics);
+    const playerAnimator = new PlayerAnimator();
     let displayedHomeScore = 0;
     let displayedAwayScore = 0;
     let displayedClock = 0;
@@ -173,6 +177,7 @@ export default function App() {
         const wholeSeconds = Math.floor(snapshot.elapsedSeconds);
         if (wholeSeconds !== displayedClock) { displayedClock = wholeSeconds; setClock(wholeSeconds); }
       });
+      for (const player of matchPlayers) playerAnimator.update(player.mesh, player.velocity.length(), now / 1000);
       const activePlayer = matchEngine.controlledPlayer;
 
       camera.position.lerp(new THREE.Vector3(activePlayer.mesh.position.x*.38,24,activePlayer.mesh.position.z+34),.035);
